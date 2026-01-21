@@ -1,0 +1,309 @@
+local Rayfield = loadstring(game:HttpGet('https://raw.githubusercontent.com/shlexware/Rayfield/main/source'))()
+
+local Window = Rayfield:CreateWindow({
+   Name = "ESP System",
+   LoadingTitle = "Loading...",
+   LoadingSubtitle = "Visual Enhancement System",
+   ConfigurationSaving = {
+      Enabled = true,
+      FolderName = "ESP_Config"
+   }
+})
+
+local ESPTab = Window:CreateTab("Visual", "rbxassetid://123456789")
+
+local players = game:GetService("Players")
+local localPlayer = players.LocalPlayer
+local camera = workspace.CurrentCamera
+local runService = game:GetService("RunService")
+
+local espEnabled = false
+local showInfo = false
+local showTracers = false
+local maxDistance = 500
+local trackedPlayers = {}
+
+local Toggle = ESPTab:CreateToggle({
+   Name = "Enable ESP",
+   CurrentValue = false,
+   Flag = "ESP_Main_Toggle",
+   Callback = function(value)
+       espEnabled = value
+       if value then enableESP() else disableESP() end
+   end,
+})
+
+local InfoToggle = ESPTab:CreateToggle({
+   Name = "Show Player Info",
+   CurrentValue = false,
+   Flag = "ESP_Info_Toggle",
+   Callback = function(value)
+       showInfo = value
+       updateAllPlayers()
+   end,
+})
+
+local TracerToggle = ESPTab:CreateToggle({
+   Name = "Show Distance Tracers",
+   CurrentValue = false,
+   Flag = "ESP_Tracer_Toggle",
+   Callback = function(value)
+       showTracers = value
+       updateAllPlayers()
+   end,
+})
+
+local ColorPicker = ESPTab:CreateColorPicker({
+    Name = "ESP Color",
+    Color = Color3.fromRGB(255, 0, 0),
+    Flag = "ESP_Color",
+    Callback = function(color) updateESPColor(color) end
+})
+
+local Slider = ESPTab:CreateSlider({
+   Name = "Max Distance",
+   Range = {0, 1000},
+   Increment = 25,
+   Suffix = "studs",
+   CurrentValue = 500,
+   Flag = "ESP_Max_Distance",
+   Callback = function(value) maxDistance = value end,
+})
+
+local TextColorPicker = ESPTab:CreateColorPicker({
+    Name = "Text Color",
+    Color = Color3.fromRGB(255, 255, 255),
+    Flag = "ESP_Text_Color",
+    Callback = function(color) updateTextColor(color) end
+})
+
+local TracerColorPicker = ESPTab:CreateColorPicker({
+    Name = "Tracer Color",
+    Color = Color3.fromRGB(0, 255, 0),
+    Flag = "ESP_Tracer_Color",
+    Callback = function(color) updateTracerColor(color) end
+})
+
+function enableESP()
+    espEnabled = true
+    for _, player in pairs(players:GetPlayers()) do
+        if player ~= localPlayer then trackPlayer(player) end
+    end
+    players.PlayerAdded:Connect(trackPlayer)
+    players.PlayerRemoving:Connect(untrackPlayer)
+    runService.RenderStepped:Connect(updateESP)
+end
+
+function disableESP()
+    espEnabled = false
+    for _, data in pairs(trackedPlayers) do cleanupPlayer(data) end
+    trackedPlayers = {}
+end
+
+function trackPlayer(player)
+    if trackedPlayers[player] then return end
+    local data = {player = player, character = nil, highlight = nil, billboard = nil, tracer = nil, rootPart = nil, humanoid = nil}
+    trackedPlayers[player] = data
+    if player.Character then setupCharacter(data, player.Character) end
+    player.CharacterAdded:Connect(function(char) setupCharacter(data, char) end)
+end
+
+function untrackPlayer(player)
+    local data = trackedPlayers[player]
+    if data then cleanupPlayer(data); trackedPlayers[player] = nil end
+end
+
+function setupCharacter(data, character)
+    data.character = character
+    data.rootPart = character:WaitForChild("HumanoidRootPart", 5)
+    data.humanoid = character:WaitForChild("Humanoid", 5)
+    if espEnabled then
+        createHighlight(data)
+        if showInfo then createBillboard(data) end
+        if showTracers then createTracer(data) end
+    end
+    if data.humanoid then
+        data.humanoid.Died:Connect(function()
+            cleanupPlayer(data)
+            player.CharacterAdded:Wait()
+            setupCharacter(data, player.Character)
+        end)
+    end
+end
+
+function createHighlight(data)
+    if data.highlight then data.highlight:Destroy() end
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ESP_Highlight"
+    highlight.Adornee = data.character
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillColor = ColorPicker.CurrentColor
+    highlight.FillTransparency = 0.7
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.OutlineTransparency = 0
+    highlight.Parent = data.character
+    data.highlight = highlight
+end
+
+function createBillboard(data)
+    if data.billboard then data.billboard:Destroy() end
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_Info"
+    billboard.Adornee = data.rootPart
+    billboard.Size = UDim2.new(0, 200, 0, 100)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = maxDistance
+    
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "Name"
+    nameLabel.Size = UDim2.new(1, 0, 0.3, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = data.player.Name
+    nameLabel.TextColor3 = TextColorPicker.CurrentColor
+    nameLabel.TextScaled = true
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.Parent = billboard
+    
+    local healthLabel = Instance.new("TextLabel")
+    healthLabel.Name = "Health"
+    healthLabel.Size = UDim2.new(1, 0, 0.3, 0)
+    healthLabel.Position = UDim2.new(0, 0, 0.3, 0)
+    healthLabel.BackgroundTransparency = 1
+    healthLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+    healthLabel.TextScaled = true
+    healthLabel.Font = Enum.Font.Gotham
+    healthLabel.Parent = billboard
+    
+    local distanceLabel = Instance.new("TextLabel")
+    distanceLabel.Name = "Distance"
+    distanceLabel.Size = UDim2.new(1, 0, 0.3, 0)
+    distanceLabel.Position = UDim2.new(0, 0, 0.6, 0)
+    distanceLabel.BackgroundTransparency = 1
+    distanceLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+    distanceLabel.TextScaled = true
+    distanceLabel.Font = Enum.Font.Gotham
+    distanceLabel.Parent = billboard
+    
+    billboard.Parent = data.character
+    data.billboard = billboard
+end
+
+function createTracer(data)
+    if data.tracer then data.tracer:Destroy() end
+    local tracer = Instance.new("Frame")
+    tracer.Name = "ESP_Tracer"
+    tracer.BackgroundColor3 = TracerColorPicker.CurrentColor
+    tracer.BorderSizePixel = 0
+    tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+    data.tracer = tracer
+end
+
+function cleanupPlayer(data)
+    if data.highlight then data.highlight:Destroy() end
+    if data.billboard then data.billboard:Destroy() end
+    if data.tracer then data.tracer:Destroy() end
+    data.highlight, data.billboard, data.tracer, data.rootPart, data.humanoid = nil, nil, nil, nil, nil
+end
+
+function updateAllPlayers()
+    for _, data in pairs(trackedPlayers) do
+        if espEnabled and data.character then
+            cleanupPlayer(data)
+            createHighlight(data)
+            if showInfo then createBillboard(data) end
+            if showTracers then createTracer(data) end
+        end
+    end
+end
+
+function updateESP()
+    if not espEnabled then return end
+    for _, data in pairs(trackedPlayers) do
+        if data.character and data.rootPart then
+            local distance = (localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")) 
+                           and (data.rootPart.Position - localPlayer.Character.HumanoidRootPart.Position).Magnitude or 9999
+            
+            if distance > maxDistance then
+                if data.highlight then data.highlight.Enabled = false end
+                if data.billboard then data.billboard.Enabled = false end
+                if data.tracer then data.tracer.Visible = false end
+                continue
+            else
+                if data.highlight then data.highlight.Enabled = true end
+                if data.billboard then data.billboard.Enabled = true end
+            end
+            
+            if showInfo and data.billboard and data.humanoid then
+                local healthLabel = data.billboard:FindFirstChild("Health")
+                local distanceLabel = data.billboard:FindFirstChild("Distance")
+                if healthLabel then
+                    local health = math.floor(data.humanoid.Health)
+                    local maxHealth = data.humanoid.MaxHealth
+                    healthLabel.Text = string.format("HP: %d/%d", health, maxHealth)
+                    local healthPercent = health / maxHealth
+                    healthLabel.TextColor3 = Color3.new(1 - healthPercent, healthPercent, 0)
+                end
+                if distanceLabel then
+                    distanceLabel.Text = string.format("Dist: %d studs", math.floor(distance))
+                end
+            end
+            
+            if showTracers and data.tracer then updateTracer(data, distance) end
+        end
+    end
+end
+
+function updateTracer(data, distance)
+    local root = data.rootPart
+    if not root then return end
+    local screenPoint, onScreen = camera:WorldToViewportPoint(root.Position)
+    if onScreen and distance <= maxDistance then
+        if not data.tracer.Parent then
+            data.tracer.Parent = camera:FindFirstChild("ScreenGui") or createScreenGui()
+        end
+        local screenCenter = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y)
+        local targetPos = Vector2.new(screenPoint.X, screenPoint.Y)
+        local direction = (targetPos - screenCenter)
+        local length = math.min(direction.Magnitude * 0.5, 300)
+        local angle = math.atan2(direction.Y, direction.X)
+        data.tracer.Size = UDim2.new(0, length, 0, 2)
+        data.tracer.Position = UDim2.new(0, screenCenter.X, 0, screenCenter.Y)
+        data.tracer.Rotation = math.deg(angle)
+        data.tracer.Visible = true
+    else
+        data.tracer.Visible = false
+    end
+end
+
+function createScreenGui()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "ESP_Overlay"
+    screenGui.DisplayOrder = 999
+    screenGui.IgnoreGuiInset = true
+    screenGui.Parent = game:GetService("CoreGui")
+    return screenGui
+end
+
+function updateESPColor(color)
+    for _, data in pairs(trackedPlayers) do
+        if data.highlight then data.highlight.FillColor = color end
+    end
+end
+
+function updateTextColor(color)
+    for _, data in pairs(trackedPlayers) do
+        if data.billboard then
+            local nameLabel = data.billboard:FindFirstChild("Name")
+            if nameLabel then nameLabel.TextColor3 = color end
+        end
+    end
+end
+
+function updateTracerColor(color)
+    for _, data in pairs(trackedPlayers) do
+        if data.tracer then data.tracer.BackgroundColor3 = color end
+    end
+end
+
+disableESP()
